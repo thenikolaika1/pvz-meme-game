@@ -46,11 +46,13 @@ function computeLayout() {
   const height = window.innerHeight;
 
   const panelHeight = Math.max(76, Math.min(120, height * 0.14));
+  const skyHeight = Math.max(28, Math.min(60, height * 0.05));
+  const areaY = panelHeight + skyHeight;
   const houseWidth = width * 0.135;
   const roadWidth = Math.min(100, Math.max(48, width * 0.055));
   const lawnX = houseWidth;
   const lawnWidth = Math.max(0, width - houseWidth - roadWidth);
-  const areaHeight = height - panelHeight;
+  const areaHeight = height - areaY;
   const cellW = lawnWidth / LAWN_COLS;
   const cellH = areaHeight / LAWN_ROWS;
 
@@ -70,9 +72,10 @@ function computeLayout() {
     width,
     height,
     panelHeight,
-    house: { x: 0, y: panelHeight, width: houseWidth, height: areaHeight },
-    lawn: { x: lawnX, y: panelHeight, width: lawnWidth, height: areaHeight, cellW, cellH },
-    road: { x: lawnX + lawnWidth, y: panelHeight, width: roadWidth, height: areaHeight },
+    sky: { x: 0, y: panelHeight, width, height: skyHeight },
+    house: { x: 0, y: areaY, width: houseWidth, height: areaHeight },
+    lawn: { x: lawnX, y: areaY, width: lawnWidth, height: areaHeight, cellW, cellH },
+    road: { x: lawnX + lawnWidth, y: areaY, width: roadWidth, height: areaHeight },
     sunBadge,
     cardRects,
   };
@@ -105,7 +108,7 @@ function roundRectPath(x, y, w, h, r) {
   ctx.closePath();
 }
 
-// Детерминированный псевдослучайный шум по seed — чтобы травинки не "прыгали" между кадрами.
+// Детерминированный псевдослучайный шум по seed — чтобы декор не "прыгал" между кадрами.
 function seededRandom(seed) {
   let t = (seed += 0x6d2b79f5);
   t = Math.imul(t ^ (t >>> 15), t | 1);
@@ -119,29 +122,111 @@ function easeOutBack(t) {
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 }
 
-// --- Отрисовка лужайки (сетка 5×9 + emoji-трава) ---
+function drawShadowEllipse(cx, cy, rx, ry, alpha) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = '#000000';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+// --- Отрисовка неба над полем ---
+function drawSky(sky) {
+  const grad = ctx.createLinearGradient(0, sky.y, 0, sky.y + sky.height);
+  grad.addColorStop(0, '#5fc2ff');
+  grad.addColorStop(1, '#bfe9ff');
+  ctx.fillStyle = grad;
+  ctx.fillRect(sky.x, sky.y, sky.width, sky.height);
+
+  const clouds = [
+    { cx: sky.width * 0.16, ratio: 0.55 },
+    { cx: sky.width * 0.5, ratio: 0.35 },
+    { cx: sky.width * 0.84, ratio: 0.6 },
+  ];
+  ctx.save();
+  ctx.globalAlpha = 0.85;
+  ctx.fillStyle = '#ffffff';
+  clouds.forEach((cloud) => {
+    const cy = sky.y + sky.height * cloud.ratio;
+    const r = sky.height * 0.34;
+    ctx.beginPath();
+    ctx.ellipse(cloud.cx - r * 0.6, cy, r * 0.6, r * 0.4, 0, 0, Math.PI * 2);
+    ctx.ellipse(cloud.cx, cy - r * 0.15, r * 0.75, r * 0.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(cloud.cx + r * 0.65, cy, r * 0.55, r * 0.38, 0, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.restore();
+
+  ctx.strokeStyle = 'rgba(26, 26, 46, 0.3)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(sky.x, sky.y + sky.height);
+  ctx.lineTo(sky.x + sky.width, sky.y + sky.height);
+  ctx.stroke();
+}
+
+// --- Декор клеток лужайки: разные типы, не на каждой клетке ---
+const CELL_DECOR_EMOJI = { tuft: '🌿', flower: '🌼', pebble: '🪨' };
+const CELL_DECOR_TYPES = ['tuft', 'flower', 'pebble', 'puddle'];
+
+function drawCellDecor(x, y, cellW, cellH, seed) {
+  // ~55% клеток остаются пустыми/чистыми.
+  if (seededRandom(seed) > 0.45) return;
+
+  const type = CELL_DECOR_TYPES[Math.floor(seededRandom(seed + 1) * CELL_DECOR_TYPES.length)];
+  const rotation = (seededRandom(seed + 2) - 0.5) * 0.7;
+  const scale = 0.8 + seededRandom(seed + 3) * 0.4;
+  const bx = x + cellW * (0.25 + seededRandom(seed + 4) * 0.5);
+  const by = y + cellH * (0.25 + seededRandom(seed + 5) * 0.5);
+  const size = Math.min(cellW, cellH) * 0.34;
+
+  ctx.save();
+  ctx.translate(bx, by);
+  ctx.rotate(rotation);
+  ctx.scale(scale, scale);
+  ctx.globalAlpha = 0.6;
+
+  if (type === 'puddle') {
+    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 0.6);
+    grad.addColorStop(0, 'rgba(130, 205, 255, 0.5)');
+    grad.addColorStop(1, 'rgba(130, 205, 255, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, size * 0.6, size * 0.32, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.font = `${size}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(CELL_DECOR_EMOJI[type], 0, 0);
+  }
+
+  ctx.restore();
+}
+
+// --- Отрисовка лужайки (сетка 5×9, объём, разнообразный декор) ---
 function drawLawn(lawn) {
   for (let r = 0; r < LAWN_ROWS; r++) {
     for (let c = 0; c < LAWN_COLS; c++) {
       const x = lawn.x + c * lawn.cellW;
       const y = lawn.y + r * lawn.cellH;
+      const cx = x + lawn.cellW / 2;
+      const cy = y + lawn.cellH / 2;
 
       ctx.fillStyle = (r + c) % 2 === 0 ? '#2ecc40' : '#27ae38';
       ctx.fillRect(x, y, lawn.cellW, lawn.cellH);
 
-      // Emoji-текстура травы, зафиксированная по seed от координат клетки.
-      ctx.save();
-      ctx.globalAlpha = 0.3;
-      ctx.font = `${lawn.cellH * 0.26}px sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
+      // Радиальный оверлей — светлее в центре, темнее по краям, для ощущения объёма.
+      const volumeGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(lawn.cellW, lawn.cellH) * 0.75);
+      volumeGrad.addColorStop(0, 'rgba(255, 255, 255, 0.12)');
+      volumeGrad.addColorStop(1, 'rgba(0, 0, 0, 0.22)');
+      ctx.fillStyle = volumeGrad;
+      ctx.fillRect(x, y, lawn.cellW, lawn.cellH);
+
       const seed = r * 97 + c * 13;
-      for (let b = 0; b < 3; b++) {
-        const bx = x + seededRandom(seed + b * 31) * lawn.cellW;
-        const by = y + seededRandom(seed + b * 31 + 7) * lawn.cellH;
-        ctx.fillText('🌱', bx, by);
-      }
-      ctx.restore();
+      drawCellDecor(x, y, lawn.cellW, lawn.cellH, seed);
 
       ctx.strokeStyle = 'rgba(26, 26, 46, 0.25)';
       ctx.lineWidth = 1;
@@ -173,11 +258,15 @@ function drawPlantedCells(lawn, timestamp) {
 
       const cx = lawn.x + c * lawn.cellW + lawn.cellW / 2;
       const cy = lawn.y + r * lawn.cellH + lawn.cellH / 2;
+      const baseSize = Math.min(lawn.cellW, lawn.cellH);
+
+      // Мягкая тень у основания — растение "стоит" на земле, а не приклеено.
+      drawShadowEllipse(cx, cy + baseSize * 0.26, baseSize * 0.26 * scale, baseSize * 0.1 * scale, 0.32 * Math.min(1, scale));
 
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(scale, scale);
-      ctx.font = `${Math.min(lawn.cellW, lawn.cellH) * 0.62}px sans-serif`;
+      ctx.font = `${baseSize * 0.62}px sans-serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(plant.emoji, 0, 0);
@@ -205,20 +294,33 @@ function drawRoad(road) {
   ctx.setLineDash([]);
 
   // Статичные заглушки противников — без логики/анимации, вне скоупа этой доработки.
-  ctx.save();
-  ctx.globalAlpha = 0.9;
-  ctx.font = `${rowH * 0.55}px sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  [1, 3].forEach((r) => {
-    ctx.fillText('🧟', road.x + road.width * 0.55, road.y + r * rowH + rowH / 2);
+  // Разные наклоны создают ощущение неровной "ковыляющей" походки вместо строгого ряда.
+  const zombiePlaceholders = [
+    { row: 1, tilt: -0.09 },
+    { row: 3, tilt: 0.07 },
+  ];
+  zombiePlaceholders.forEach(({ row, tilt }) => {
+    const cx = road.x + road.width * 0.55;
+    const cy = road.y + row * rowH + rowH / 2;
+
+    drawShadowEllipse(cx, cy + rowH * 0.22, rowH * 0.24, rowH * 0.09, 0.4);
+
+    ctx.save();
+    ctx.globalAlpha = 0.9;
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    ctx.font = `${rowH * 0.55}px sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🧟', 0, 0);
+    ctx.restore();
   });
-  ctx.restore();
 }
 
-// --- Отрисовка дома слева (полностью оригинальная геометрия) ---
+// --- Отрисовка дома слева (полностью оригинальная геометрия, с объёмом) ---
 function drawHouse(house) {
   const { x: x0, y: y0, width: w, height: h } = house;
+  const outlineColor = 'rgba(20, 20, 36, 0.65)';
 
   ctx.fillStyle = '#151527';
   ctx.fillRect(x0, y0, w, h);
@@ -228,24 +330,56 @@ function drawHouse(house) {
   const wallX = x0 + (w - wallW) / 2;
   const wallY = y0 + h * 0.5;
 
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = '#1a1a2e';
+  // Тень от дома на земле
+  drawShadowEllipse(wallX + wallW * 0.62, wallY + wallH + wallH * 0.08, wallW * 0.55, wallH * 0.16, 0.3);
 
-  // Стена
-  ctx.fillStyle = '#f4e3c1';
+  // Стена — вертикальный градиент (свет сверху, тень снизу)
+  const wallGrad = ctx.createLinearGradient(0, wallY, 0, wallY + wallH);
+  wallGrad.addColorStop(0, '#fbeacb');
+  wallGrad.addColorStop(1, '#d9b483');
+  ctx.fillStyle = wallGrad;
   ctx.fillRect(wallX, wallY, wallW, wallH);
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = outlineColor;
   ctx.strokeRect(wallX, wallY, wallW, wallH);
 
-  // Крыша
+  // Крыша — градиент освещения сверху вниз + черепица + обводка
   const roofOverhang = wallW * 0.12;
   const roofH = h * 0.16;
-  ctx.beginPath();
-  ctx.moveTo(wallX - roofOverhang, wallY);
-  ctx.lineTo(wallX + wallW / 2, wallY - roofH);
-  ctx.lineTo(wallX + wallW + roofOverhang, wallY);
-  ctx.closePath();
-  ctx.fillStyle = '#ff2e63';
+  const roofApexX = wallX + wallW / 2;
+  const roofApexY = wallY - roofH;
+  const roofPath = () => {
+    ctx.beginPath();
+    ctx.moveTo(wallX - roofOverhang, wallY);
+    ctx.lineTo(roofApexX, roofApexY);
+    ctx.lineTo(wallX + wallW + roofOverhang, wallY);
+    ctx.closePath();
+  };
+
+  roofPath();
+  const roofGrad = ctx.createLinearGradient(0, roofApexY, 0, wallY);
+  roofGrad.addColorStop(0, '#ff6f93');
+  roofGrad.addColorStop(1, '#a3123c');
+  ctx.fillStyle = roofGrad;
   ctx.fill();
+
+  ctx.save();
+  roofPath();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.18)';
+  ctx.lineWidth = Math.max(1.5, wallW * 0.012);
+  const stripeGap = wallW * 0.09;
+  for (let sx = wallX - roofOverhang - roofH; sx < wallX + wallW + roofOverhang + roofH; sx += stripeGap) {
+    ctx.beginPath();
+    ctx.moveTo(sx, wallY);
+    ctx.lineTo(sx + roofH, roofApexY - 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  roofPath();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = outlineColor;
   ctx.stroke();
 
   // Дверь
@@ -255,6 +389,9 @@ function drawHouse(house) {
   const doorY = wallY + wallH - doorH;
   ctx.fillStyle = '#1a1a2e';
   ctx.fillRect(doorX, doorY, doorW, doorH);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = outlineColor;
+  ctx.strokeRect(doorX, doorY, doorW, doorH);
   ctx.fillStyle = '#ffe600';
   ctx.beginPath();
   ctx.arc(doorX + doorW * 0.78, doorY + doorH * 0.55, doorW * 0.08, 0, Math.PI * 2);
@@ -264,8 +401,13 @@ function drawHouse(house) {
   const winSize = wallW * 0.22;
   const winX = wallX + wallW * 0.16;
   const winY = wallY + wallH * 0.18;
-  ctx.fillStyle = '#c6ff3d';
+  const winGrad = ctx.createLinearGradient(winX, winY, winX, winY + winSize);
+  winGrad.addColorStop(0, '#e2ff9e');
+  winGrad.addColorStop(1, '#a6e63d');
+  ctx.fillStyle = winGrad;
   ctx.fillRect(winX, winY, winSize, winSize);
+  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = outlineColor;
   ctx.strokeRect(winX, winY, winSize, winSize);
   ctx.lineWidth = 3;
   ctx.beginPath();
@@ -415,14 +557,22 @@ function drawCardPanel() {
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
 
+    // Едва заметная постоянная тень снизу — карточка "парит" над панелью.
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 4;
+    roundRectPath(-half, -half, card.width, card.height, 10);
+    ctx.fillStyle = affordable ? '#1f2b1a' : '#241a1a';
+    ctx.fill();
+    ctx.shadowColor = 'transparent';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+
+    // Неоновый glow поверх — только когда карточка выбрана/анимируется.
     if (anim > 0.02) {
       ctx.shadowColor = '#c6ff3d';
       ctx.shadowBlur = 18 * anim;
     }
-
-    roundRectPath(-half, -half, card.width, card.height, 10);
-    ctx.fillStyle = affordable ? '#1f2b1a' : '#241a1a';
-    ctx.fill();
     ctx.lineWidth = anim > 0.02 ? 3 + anim : 2;
     ctx.strokeStyle = anim > 0.02 ? '#c6ff3d' : 'rgba(255, 255, 255, 0.25)';
     ctx.stroke();
@@ -457,6 +607,22 @@ function drawGhost() {
   ctx.restore();
 }
 
+// --- Виньетирование по краям экрана для ощущения глубины сцены ---
+function drawVignette(width, height) {
+  const grad = ctx.createRadialGradient(
+    width / 2,
+    height / 2,
+    Math.min(width, height) * 0.35,
+    width / 2,
+    height / 2,
+    Math.max(width, height) * 0.75
+  );
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0.32)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, width, height);
+}
+
 // --- Игровой цикл ---
 let lastTimestamp = 0;
 
@@ -475,12 +641,14 @@ function draw(timestamp) {
   ctx.fillRect(0, 0, window.innerWidth, window.innerHeight);
 
   if (layout) {
+    drawSky(layout.sky);
     drawLawn(layout.lawn);
     drawHouse(layout.house);
     drawRoad(layout.road);
     drawPlantedCells(layout.lawn, timestamp);
     drawGhost();
     drawCardPanel();
+    drawVignette(layout.width, layout.height);
   }
 
   requestAnimationFrame(draw);
