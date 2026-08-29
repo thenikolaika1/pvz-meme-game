@@ -1,0 +1,88 @@
+/* PvZ Meme — базовые стили. Это игра, а не сайт: без скролла и зума. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  background: #1a1a2e;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, sans-serif;
+}
+
+#game-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  background: #1a1a2e;
+  touch-action: none;
+}
+
+#main-menu {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5rem;
+  padding: 2rem;
+  text-align: center;
+  background: radial-gradient(circle at 50% 40%, #2ecc4033 0%, #1a1a2e 70%);
+}
+
+#main-menu.hidden {
+  display: none;
+}
+
+#game-title {
+  margin: 0;
+  font-size: clamp(2.5rem, 12vw, 6rem);
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  color: #ffe600;
+  text-shadow: 0.05em 0.05em 0 #ff2e63, -0.03em -0.03em 0 #2ecc40,
+    0 0 30px rgba(255, 230, 0, 0.5);
+  -webkit-text-stroke: 2px #1a1a2e;
+}
+
+#game-subtitle {
+  margin: 0;
+  font-size: clamp(1rem, 3vw, 1.5rem);
+  font-weight: 600;
+  color: #ffffff;
+  opacity: 0.85;
+}
+
+#play-button {
+  font-family: inherit;
+  font-size: clamp(1.2rem, 4vw, 1.8rem);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #1a1a2e;
+  background: linear-gradient(180deg, #ffe600 0%, #ffb800 100%);
+  border: 4px solid #1a1a2e;
+  border-radius: 999px;
+  padding: 0.8em 2.4em;
+  cursor: pointer;
+  box-shadow: 0 6px 0 #ff2e63, 0 10px 20px rgba(0, 0, 0, 0.4);
+  transition: transform 0.1s ease, box-shadow 0.1s ease;
+}
+
+#play-button:active {
+  transform: translateY(6px);
+  box-shadow: 0 0 0 #ff2e63, 0 4px 10px rgba(0, 0, 0, 0.4);
+}
